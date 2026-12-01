@@ -12,6 +12,8 @@
     "build:esm": "esbuild src/index.tsx --bundle --format=esm --outfile=dist/index.esm.js --external:react --external:react-dom",
     "build:cjs": "esbuild src/index.tsx --bundle --format=cjs --outfile=dist/index.js --external:react --external:react-dom",
     "build:types": "tsc --emitDeclarationOnly --outDir dist",
+    "build:example": "esbuild src/index.tsx --bundle --format=esm --outfile=liquid-glass-example/dist/index.js --external:react --external:react-dom && tsc --emitDeclarationOnly --outDir liquid-glass-example/dist",
+    "lint:example": "biome lint liquid-glass-example/src",
     "clean": "rm -rf dist",
     "dev": "npm run build:esm -- --watch",
     "prepublishOnly": "npm run build"

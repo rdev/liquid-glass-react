@@ -1,6 +1,6 @@
 import { Geist } from "next/font/google"
 import { useState, useRef } from "react"
-import LiquidGlass from "liquid-glass-react"
+import LiquidGlass from "../../dist/index"
 import { LogOutIcon, Github } from "lucide-react"
 
 const geistSans = Geist({
@@ -36,9 +36,7 @@ export default function Home() {
   const [scroll, setScroll] = useState(0)
 
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    requestAnimationFrame(() => {
-      setScroll((event?.target as any)?.scrollTop)
-    })
+    setScroll(event.currentTarget.scrollTop)
   }
 
   const scrollingOverBrightSection = scroll > 230 && scroll < 500
@@ -50,7 +48,7 @@ export default function Home() {
       {/* Left Panel - Glass Effect Demo */}
       <div className="flex-1 relative overflow-auto min-h-screen md:col-span-2" ref={containerRef} onScroll={handleScroll}>
         <div className="w-full min-h-[200vh] absolute top-0 left-0 pb-96 mb-96">
-          <img src="https://picsum.photos/2000/2000" className="w-full h-96 object-cover" />
+          <img src="https://picsum.photos/2000/2000" alt="" className="w-full h-96 object-cover" />
           <div className="flex flex-col gap-2" id="bright-section">
             <h2 className="text-2xl font-semibold my-5 text-center">Some Heading</h2>
             <p className="px-10">
@@ -66,9 +64,9 @@ export default function Home() {
               Bacon ipsum dolor amet hamburger Bacon ipsum dolor amet hamburger
             </p>
           </div>
-          <img src="https://picsum.photos/1200/1200" className="w-full h-80 object-cover my-10" />
-          <img src="https://picsum.photos/1400/1300" className="w-full h-72 object-cover my-10" />
-          <img src="https://picsum.photos/1100/1200" className="w-full h-96 object-cover my-10 mb-96" />
+          <img src="https://picsum.photos/1200/1200" alt="" className="w-full h-80 object-cover my-10" />
+          <img src="https://picsum.photos/1400/1300" alt="" className="w-full h-72 object-cover my-10" />
+          <img src="https://picsum.photos/1100/1200" alt="" className="w-full h-96 object-cover my-10 mb-96" />
         </div>
 
         {activeTab === "userInfo" && (
@@ -163,12 +161,14 @@ export default function Home() {
         {/* Tab Switcher */}
         <div className="flex mb-6 bg-white/5 rounded-lg p-1">
           <button
+            type="button"
             onClick={() => setActiveTab("userInfo")}
             className={`flex-1 px-4 py-2 text-sm font-medium rounded-md transition-all ${activeTab === "userInfo" ? "bg-blue-500 text-white shadow-lg" : "text-white/70 hover:text-white hover:bg-white/10"}`}
           >
             User Info Card
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("logOut")}
             className={`flex-1 px-4 py-2 text-sm font-medium rounded-md transition-all ${activeTab === "logOut" ? "bg-blue-500 text-white shadow-lg" : "text-white/70 hover:text-white hover:bg-white/10"}`}
           >
