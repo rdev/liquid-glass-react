@@ -1,4 +1,4 @@
-import { type CSSProperties, forwardRef, useCallback, useEffect, useId, useRef, useState } from "react"
+import { type CSSProperties, forwardRef, memo, useEffect, useId, useRef, useState } from "react"
 import { ShaderDisplacementGenerator, fragmentShaders } from "./shader-utils"
 import { displacementMap, polarDisplacementMap, prominentDisplacementMap } from "./utils"
 
@@ -32,7 +32,7 @@ const getMap = (mode: "standard" | "polar" | "prominent" | "shader", shaderMapUr
 }
 
 /* ---------- SVG filter (edge-only displacement) ---------- */
-const GlassFilter: React.FC<{ id: string; displacementScale: number; aberrationIntensity: number; width: number; height: number; mode: "standard" | "polar" | "prominent" | "shader"; shaderMapUrl?: string }> = ({
+const GlassFilter = memo<{ id: string; displacementScale: number; aberrationIntensity: number; width: number; height: number; mode: "standard" | "polar" | "prominent" | "shader"; shaderMapUrl?: string }>(({
   id,
   displacementScale,
   aberrationIntensity,
@@ -49,7 +49,7 @@ const GlassFilter: React.FC<{ id: string; displacementScale: number; aberrationI
         <stop offset="100%" stopColor="white" stopOpacity="1" />
       </radialGradient>
       <filter id={id} x="-35%" y="-35%" width="170%" height="170%" colorInterpolationFilters="sRGB">
-        <feImage id="feimage" x="0" y="0" width="100%" height="100%" result="DISPLACEMENT_MAP" href={getMap(mode, shaderMapUrl)} preserveAspectRatio="xMidYMid slice" />
+        <feImage x="0" y="0" width="100%" height="100%" result="DISPLACEMENT_MAP" href={getMap(mode, shaderMapUrl)} preserveAspectRatio="xMidYMid slice" />
 
         {/* Create edge mask using the displacement map itself */}
         <feColorMatrix
@@ -125,7 +125,7 @@ const GlassFilter: React.FC<{ id: string; displacementScale: number; aberrationI
       </filter>
     </defs>
   </svg>
-)
+))
 
 /* ---------- container ---------- */
 const GlassContainer = forwardRef<
@@ -137,11 +137,9 @@ const GlassContainer = forwardRef<
     blurAmount?: number
     saturation?: number
     aberrationIntensity?: number
-    mouseOffset?: { x: number; y: number }
-    onMouseLeave?: () => void
-    onMouseEnter?: () => void
-    onMouseDown?: () => void
-    onMouseUp?: () => void
+    contentRef: React.Ref<HTMLDivElement>
+    onHoverChange: (hovered: boolean) => void
+    onActiveChange: (active: boolean) => void
     active?: boolean
     overLight?: boolean
     cornerRadius?: number
@@ -160,10 +158,9 @@ const GlassContainer = forwardRef<
       blurAmount = 12,
       saturation = 180,
       aberrationIntensity = 2,
-      onMouseEnter,
-      onMouseLeave,
-      onMouseDown,
-      onMouseUp,
+      contentRef,
+      onHoverChange,
+      onActiveChange,
       active = false,
       overLight = false,
       cornerRadius = 999,
@@ -176,27 +173,61 @@ const GlassContainer = forwardRef<
   ) => {
     const filterId = useId()
     const [shaderMapUrl, setShaderMapUrl] = useState<string>("")
+    const [isFirefox, setIsFirefox] = useState(false)
+    const spacePressed = useRef(false)
 
-    const isFirefox = navigator.userAgent.toLowerCase().includes("firefox")
+    useEffect(() => {
+      setIsFirefox(/firefox/i.test(window.navigator.userAgent))
+    }, [])
 
     // Generate shader displacement map when in shader mode
     useEffect(() => {
-      if (mode === "shader") {
+      if (mode === "shader" && glassSize.width > 0 && glassSize.height > 0) {
         const url = generateShaderDisplacementMap(glassSize.width, glassSize.height)
         setShaderMapUrl(url)
       }
     }, [mode, glassSize.width, glassSize.height])
 
-    const backdropStyle = {
-      filter: isFirefox ? null : `url(#${filterId})`,
+    const backdropStyle: CSSProperties = {
+      filter: isFirefox ? undefined : `url(#${filterId})`,
       backdropFilter: `blur(${(overLight ? 12 : 4) + blurAmount * 32}px) saturate(${saturation}%)`,
     }
 
     return (
-      <div ref={ref} className={`relative ${className} ${active ? "active" : ""} ${Boolean(onClick) ? "cursor-pointer" : ""}`} style={style} onClick={onClick}>
+      <div
+        ref={ref}
+        className={`relative ${className} ${active ? "active" : ""} ${onClick ? "cursor-pointer" : ""}`}
+        style={style}
+        role={onClick ? "button" : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onClick={onClick}
+        onKeyDown={onClick ? (event) => {
+          if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return
+          event.preventDefault()
+          if (event.repeat) return
+          if (event.key === "Enter") {
+            event.currentTarget.click()
+          } else {
+            spacePressed.current = true
+            onActiveChange(true)
+          }
+        } : undefined}
+        onKeyUp={onClick ? (event) => {
+          if (event.target !== event.currentTarget || event.key !== " " || !spacePressed.current) return
+          event.preventDefault()
+          spacePressed.current = false
+          onActiveChange(false)
+          event.currentTarget.click()
+        } : undefined}
+        onBlur={onClick ? () => {
+          spacePressed.current = false
+          onActiveChange(false)
+        } : undefined}
+      >
         <GlassFilter mode={mode} id={filterId} displacementScale={displacementScale} aberrationIntensity={aberrationIntensity} width={glassSize.width} height={glassSize.height} shaderMapUrl={shaderMapUrl} />
 
         <div
+          ref={contentRef}
           className="glass"
           style={{
             borderRadius: `${cornerRadius}px`,
@@ -209,21 +240,24 @@ const GlassContainer = forwardRef<
             transition: "all 0.2s ease-in-out",
             boxShadow: overLight ? "0px 16px 70px rgba(0, 0, 0, 0.75)" : "0px 12px 40px rgba(0, 0, 0, 0.25)",
           }}
-          onMouseEnter={onMouseEnter}
-          onMouseLeave={onMouseLeave}
-          onMouseDown={onMouseDown}
-          onMouseUp={onMouseUp}
+          onPointerEnter={onClick ? () => onHoverChange(true) : undefined}
+          onPointerLeave={onClick ? () => {
+            onHoverChange(false)
+            onActiveChange(false)
+          } : undefined}
+          onPointerDown={onClick ? (event) => {
+            if (event.isPrimary && event.button === 0) onActiveChange(true)
+          } : undefined}
+          onPointerUp={onClick ? () => onActiveChange(false) : undefined}
+          onPointerCancel={onClick ? () => {
+            onHoverChange(false)
+            onActiveChange(false)
+          } : undefined}
         >
           {/* backdrop layer that gets wiggly */}
           <span
             className="glass__warp"
-            style={
-              {
-                ...backdropStyle,
-                position: "absolute",
-                inset: "0",
-              } as CSSProperties
-            }
+            style={{ ...backdropStyle, position: "absolute", inset: "0" }}
           />
 
           {/* user content stays sharp */}
@@ -246,6 +280,41 @@ const GlassContainer = forwardRef<
 
 GlassContainer.displayName = "GlassContainer"
 
+type Point = { x: number; y: number }
+type Size = { width: number; height: number }
+
+const centered = { x: 0, y: 0 }
+const initialSize = { width: 270, height: 69 }
+
+function getCenter(rect: DOMRect): Point {
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+}
+
+function getElasticTransform(position: Point | null, center: Point | null, size: Size, elasticity: number) {
+  if (!position || !center || elasticity === 0) {
+    return { translation: centered, scale: "scale(1)" }
+  }
+
+  const dx = position.x - center.x
+  const dy = position.y - center.y
+  const edgeDistance = Math.hypot(Math.max(0, Math.abs(dx) - size.width / 2), Math.max(0, Math.abs(dy) - size.height / 2))
+  const fade = Math.max(0, 1 - edgeDistance / 200)
+  const distance = Math.hypot(dx, dy)
+  if (distance === 0 || fade === 0) {
+    return { translation: centered, scale: "scale(1)" }
+  }
+
+  const stretch = Math.min(distance / 300, 1) * elasticity * fade
+  const x = Math.abs(dx) / distance
+  const y = Math.abs(dy) / distance
+  const scaleX = Math.max(0.8, 1 + (x * 0.3 - y * 0.15) * stretch)
+  const scaleY = Math.max(0.8, 1 + (y * 0.3 - x * 0.15) * stretch)
+  return {
+    translation: { x: dx * elasticity * 0.1 * fade, y: dy * elasticity * 0.1 * fade },
+    scale: `scaleX(${scaleX}) scaleY(${scaleY})`,
+  }
+}
+
 interface LiquidGlassProps {
   children: React.ReactNode
   displacementScale?: number
@@ -254,8 +323,8 @@ interface LiquidGlassProps {
   aberrationIntensity?: number
   elasticity?: number
   cornerRadius?: number
-  globalMousePos?: { x: number; y: number }
-  mouseOffset?: { x: number; y: number }
+  globalMousePos?: Point
+  mouseOffset?: Point
   mouseContainer?: React.RefObject<HTMLElement | null> | null
   className?: string
   padding?: string
@@ -284,164 +353,91 @@ export default function LiquidGlass({
   onClick,
 }: LiquidGlassProps) {
   const glassRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const schedulePointerFrame = useRef<(() => void) | null>(null)
   const [isHovered, setIsHovered] = useState(false)
   const [isActive, setIsActive] = useState(false)
-  const [glassSize, setGlassSize] = useState({ width: 270, height: 69 })
-  const [internalGlobalMousePos, setInternalGlobalMousePos] = useState({ x: 0, y: 0 })
-  const [internalMouseOffset, setInternalMouseOffset] = useState({ x: 0, y: 0 })
+  const [glassSize, setGlassSize] = useState(initialSize)
+  const [pointer, setPointer] = useState<{ position: Point | null; center: Point | null; offset: Point }>({
+    position: null,
+    center: null,
+    offset: centered,
+  })
+  const hasExternalPosition = externalGlobalMousePos != null
+  const hasExternalOffset = externalMouseOffset != null
+  const trackMouse = !hasExternalPosition || !hasExternalOffset
+  const externalX = externalGlobalMousePos?.x
+  const externalY = externalGlobalMousePos?.y
 
-  // Use external mouse position if provided, otherwise use internal
-  const globalMousePos = externalGlobalMousePos || internalGlobalMousePos
-  const mouseOffset = externalMouseOffset || internalMouseOffset
-
-  // Internal mouse tracking
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
-      const container = mouseContainer?.current || glassRef.current
-      if (!container) {
-        return
-      }
-
-      const rect = container.getBoundingClientRect()
-      const centerX = rect.left + rect.width / 2
-      const centerY = rect.top + rect.height / 2
-
-      setInternalMouseOffset({
-        x: ((e.clientX - centerX) / rect.width) * 100,
-        y: ((e.clientY - centerY) / rect.height) * 100,
-      })
-
-      setInternalGlobalMousePos({
-        x: e.clientX,
-        y: e.clientY,
-      })
-    },
-    [mouseContainer],
-  )
-
-  // Set up mouse tracking if no external mouse position is provided
   useEffect(() => {
-    if (externalGlobalMousePos && externalMouseOffset) {
-      // External mouse tracking is provided, don't set up internal tracking
-      return
+    const glass = contentRef.current
+    if (!glass) return
+
+    const container = mouseContainer?.current ?? glassRef.current ?? glass
+    let latestPosition: Point | null = null
+    let frame: number | null = null
+
+    // Use the last mouse event in the frame; measure each element at most once.
+    const scheduleFrame = () => {
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        if (!latestPosition && !hasExternalPosition) return
+
+        const position = latestPosition
+        const rect = glass.getBoundingClientRect()
+        const center = getCenter(rect)
+        let offset = centered
+        if (position && !hasExternalOffset) {
+          const containerRect = container === glass ? rect : container.getBoundingClientRect()
+          const containerCenter = getCenter(containerRect)
+          if (containerRect.width > 0 && containerRect.height > 0) {
+            offset = {
+              x: ((position.x - containerCenter.x) / containerRect.width) * 100,
+              y: ((position.y - containerCenter.y) / containerRect.height) * 100,
+            }
+          }
+        }
+        setPointer({ position, center, offset })
+      })
     }
 
-    const container = mouseContainer?.current || glassRef.current
-    if (!container) {
-      return
+    const handleMouseMove = (event: MouseEvent) => {
+      latestPosition = { x: event.clientX, y: event.clientY }
+      scheduleFrame()
     }
 
-    container.addEventListener("mousemove", handleMouseMove)
+    const updateGlassSize = () => {
+      const { offsetWidth: width, offsetHeight: height } = glass
+      setGlassSize((size) => size.width === width && size.height === height ? size : { width, height })
+      scheduleFrame()
+    }
+
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateGlassSize) : null
+    observer?.observe(glass, { box: "border-box" })
+    schedulePointerFrame.current = scheduleFrame
+    updateGlassSize()
+    if (trackMouse) container.addEventListener("mousemove", handleMouseMove)
+    window.addEventListener("resize", updateGlassSize)
+    window.addEventListener("scroll", scheduleFrame, { capture: true, passive: true })
 
     return () => {
-      container.removeEventListener("mousemove", handleMouseMove)
+      observer?.disconnect()
+      if (trackMouse) container.removeEventListener("mousemove", handleMouseMove)
+      window.removeEventListener("resize", updateGlassSize)
+      window.removeEventListener("scroll", scheduleFrame, true)
+      if (frame !== null) cancelAnimationFrame(frame)
+      schedulePointerFrame.current = null
     }
-  }, [handleMouseMove, mouseContainer, externalGlobalMousePos, externalMouseOffset])
+  }, [mouseContainer, trackMouse, hasExternalPosition, hasExternalOffset])
 
-  // Calculate directional scaling based on mouse position
-  const calculateDirectionalScale = useCallback(() => {
-    if (!globalMousePos.x || !globalMousePos.y || !glassRef.current) {
-      return "scale(1)"
-    }
-
-    const rect = glassRef.current.getBoundingClientRect()
-    const pillCenterX = rect.left + rect.width / 2
-    const pillCenterY = rect.top + rect.height / 2
-    const pillWidth = glassSize.width
-    const pillHeight = glassSize.height
-
-    const deltaX = globalMousePos.x - pillCenterX
-    const deltaY = globalMousePos.y - pillCenterY
-
-    // Calculate distance from mouse to pill edges (not center)
-    const edgeDistanceX = Math.max(0, Math.abs(deltaX) - pillWidth / 2)
-    const edgeDistanceY = Math.max(0, Math.abs(deltaY) - pillHeight / 2)
-    const edgeDistance = Math.sqrt(edgeDistanceX * edgeDistanceX + edgeDistanceY * edgeDistanceY)
-
-    // Activation zone: 200px from edges
-    const activationZone = 200
-
-    // If outside activation zone, no effect
-    if (edgeDistance > activationZone) {
-      return "scale(1)"
-    }
-
-    // Calculate fade-in factor (1 at edge, 0 at activation zone boundary)
-    const fadeInFactor = 1 - edgeDistance / activationZone
-
-    // Normalize the deltas for direction
-    const centerDistance = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-    if (centerDistance === 0) {
-      return "scale(1)"
-    }
-
-    const normalizedX = deltaX / centerDistance
-    const normalizedY = deltaY / centerDistance
-
-    // Calculate stretch factors with fade-in
-    const stretchIntensity = Math.min(centerDistance / 300, 1) * elasticity * fadeInFactor
-
-    // X-axis scaling: stretch horizontally when moving left/right, compress when moving up/down
-    const scaleX = 1 + Math.abs(normalizedX) * stretchIntensity * 0.3 - Math.abs(normalizedY) * stretchIntensity * 0.15
-
-    // Y-axis scaling: stretch vertically when moving up/down, compress when moving left/right
-    const scaleY = 1 + Math.abs(normalizedY) * stretchIntensity * 0.3 - Math.abs(normalizedX) * stretchIntensity * 0.15
-
-    return `scaleX(${Math.max(0.8, scaleX)}) scaleY(${Math.max(0.8, scaleY)})`
-  }, [globalMousePos, elasticity, glassSize])
-
-  // Helper function to calculate fade-in factor based on distance from element edges
-  const calculateFadeInFactor = useCallback(() => {
-    if (!globalMousePos.x || !globalMousePos.y || !glassRef.current) {
-      return 0
-    }
-
-    const rect = glassRef.current.getBoundingClientRect()
-    const pillCenterX = rect.left + rect.width / 2
-    const pillCenterY = rect.top + rect.height / 2
-    const pillWidth = glassSize.width
-    const pillHeight = glassSize.height
-
-    const edgeDistanceX = Math.max(0, Math.abs(globalMousePos.x - pillCenterX) - pillWidth / 2)
-    const edgeDistanceY = Math.max(0, Math.abs(globalMousePos.y - pillCenterY) - pillHeight / 2)
-    const edgeDistance = Math.sqrt(edgeDistanceX * edgeDistanceX + edgeDistanceY * edgeDistanceY)
-
-    const activationZone = 200
-    return edgeDistance > activationZone ? 0 : 1 - edgeDistance / activationZone
-  }, [globalMousePos, glassSize])
-
-  // Helper function to calculate elastic translation
-  const calculateElasticTranslation = useCallback(() => {
-    if (!glassRef.current) {
-      return { x: 0, y: 0 }
-    }
-
-    const fadeInFactor = calculateFadeInFactor()
-    const rect = glassRef.current.getBoundingClientRect()
-    const pillCenterX = rect.left + rect.width / 2
-    const pillCenterY = rect.top + rect.height / 2
-
-    return {
-      x: (globalMousePos.x - pillCenterX) * elasticity * 0.1 * fadeInFactor,
-      y: (globalMousePos.y - pillCenterY) * elasticity * 0.1 * fadeInFactor,
-    }
-  }, [globalMousePos, elasticity, calculateFadeInFactor])
-
-  // Update glass size whenever component mounts or window resizes
   useEffect(() => {
-    const updateGlassSize = () => {
-      if (glassRef.current) {
-        const rect = glassRef.current.getBoundingClientRect()
-        setGlassSize({ width: rect.width, height: rect.height })
-      }
-    }
+    if (externalX !== undefined && externalY !== undefined) schedulePointerFrame.current?.()
+  }, [externalX, externalY, style.position, style.left, style.top, style.right, style.bottom])
 
-    updateGlassSize()
-    window.addEventListener("resize", updateGlassSize)
-    return () => window.removeEventListener("resize", updateGlassSize)
-  }, [])
-
-  const transformStyle = `translate(calc(-50% + ${calculateElasticTranslation().x}px), calc(-50% + ${calculateElasticTranslation().y}px)) ${isActive && Boolean(onClick) ? "scale(0.96)" : calculateDirectionalScale()}`
+  const mouseOffset = externalMouseOffset ?? pointer.offset
+  const { translation, scale } = getElasticTransform(externalGlobalMousePos ?? pointer.position, pointer.center, glassSize, elasticity)
+  const transformStyle = `translate(calc(-50% + ${translation.x}px), calc(-50% + ${translation.y}px)) ${isActive && onClick ? "scale(0.96)" : scale}`
 
   const baseStyle = {
     ...style,
@@ -492,11 +488,9 @@ export default function LiquidGlass({
         aberrationIntensity={aberrationIntensity}
         glassSize={glassSize}
         padding={padding}
-        mouseOffset={mouseOffset}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-        onMouseDown={() => setIsActive(true)}
-        onMouseUp={() => setIsActive(false)}
+        contentRef={contentRef}
+        onHoverChange={setIsHovered}
+        onActiveChange={setIsActive}
         active={isActive}
         overLight={overLight}
         onClick={onClick}
